@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>SHOPPERS HUB - Customer</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+
+  <style>
+    body { margin:0; font-family:Arial; background:#f2f2f2; }
+    .auth-box {
+      max-width:400px; margin:60px auto;
+      background:white; padding:20px;
+      border-radius:10px; box-shadow:0 5px 15px rgba(0,0,0,0.1);
+    }
+    input, textarea {
+      width:100%; padding:10px;
+      margin:8px 0; border-radius:6px;
+      border:1px solid #ccc;
+    }
+    button {
+      padding:10px; border:none;
+      border-radius:6px; background:#ff6600;
+      color:white; cursor:pointer;
+      width:100%;
+    }
+    .app { display:none; padding-bottom:70px; }
+    .card {
+      background:white; margin:10px;
+      padding:15px; border-radius:10px;
+      box-shadow:0 2px 8px rgba(0,0,0,0.05);
+    }
+    .restaurant-img, .food-img {
+      width:100%; border-radius:8px;
+    }
+    .bottom-nav {
+      position:fixed; bottom:0; width:100%;
+      background:white; display:flex;
+      justify-content:space-around;
+      border-top:1px solid #ddd;
+      padding:10px 0;
+    }
+    .bottom-nav button {
+      background:none; color:#333;
+      font-size:14px;
+    }
+    .cart-btn {
+      background:#28a745; margin-top:10px;
+    }
+  </style>
+</head>
+<body>
+
+<div class="auth-box" id="authBox">
+  <h2>Customer Login / Signup</h2>
+  <input type="text" id="name" placeholder="Name (Signup only)">
+  <input type="email" id="email" placeholder="Email">
+  <input type="password" id="password" placeholder="Password">
+  <button onclick="signup()">Sign Up</button>
+  <button onclick="login()">Login</button>
+  <p id="authError" style="color:red;"></p>
+</div>
+
+<div class="app" id="app">
+
+  <div id="home">
+    <h3 style="padding:10px;">Restaurants</h3>
+    <div id="restaurantList"></div>
+  </div>
+
+  <div id="orders" style="display:none;">
+    <h3 style="padding:10px;">My Orders</h3>
+    <div id="orderList"></div>
+  </div>
+
+  <div id="profile" style="display:none;">
+    <div class="card">
+      <h3>Profile</h3>
+      <input type="text" id="profileName" placeholder="Name">
+      <input type="text" id="profilePhone" placeholder="Phone">
+      <textarea id="profileAddress" placeholder="Address"></textarea>
+      <button onclick="saveProfile()">Save</button>
+      <button onclick="logout()">Logout</button>
+    </div>
+  </div>
+
+  <div class="bottom-nav">
+    <button onclick="showTab('home')">Home</button>
+    <button onclick="showTab('orders')">Orders</button>
+    <button onclick="showTab('profile')">Profile</button>
+  </div>
+
+</div>
+
+<script>
+const firebaseConfig = {
+  apiKey: "AIzaSyALd_772ajq6DFJsAh1xeXQ8vSe5Ne1f5I",
+  authDomain: "shoppers-b.firebaseapp.com",
+  databaseURL: "https://shoppers-b-default-rtdb.firebaseio.com",
+  projectId: "shoppers-b",
+  storageBucket: "shoppers-b.firebasestorage.app",
+  messagingSenderId: "595581531180",
+  appId: "1:595581531180:web:49cebff680669c3c39cd89"
+};
+
+firebase.initializeApp(firebaseConfig);
+const auth = firebase.auth();
+const db = firebase.database();
+let currentUser;
+let cart = [];
+let selectedRestaurant = null;
+
+function signup(){
+  const name=document.getElementById("name").value;
+  const email=document.getElementById("email").value;
+  const password=document.getElementById("password").value;
+
+  auth.createUserWithEmailAndPassword(email,password)
+  .then(user=>{
+    currentUser=user.user;
+    db.ref("customers/"+currentUser.uid).set({
+      name:name,
+      email:email,
+      phone:"",
+      address:""
+    });
+  })
+  .catch(e=>document.getElementById("authError").innerText=e.message);
+}
+
+function login(){
+  auth.signInWithEmailAndPassword(
+    document.getElementById("email").value,
+    document.getElementById("password").value
+  )
+  .catch(e=>document.getElementById("authError").innerText=e.message);
+}
+
+auth.onAuthStateChanged(user=>{
+  if(user){
+    currentUser=user;
+    document.getElementById("authBox").style.display="none";
+    document.getElementById("app").style.display="block";
+    loadRestaurants();
+    loadOrders();
+    loadProfile();
+  }
+});
+
+function showTab(tab){
+  ["home","orders","profile"].forEach(id=>{
+    document.getElementById(id).style.display="none";
+  });
+  document.getElementById(tab).style.display="block";
+}
+
+function loadRestaurants(){
+  db.ref("restaurants").on("value",snap=>{
+    const list=document.getElementById("restaurantList");
+    list.innerHTML="";
+    snap.forEach(child=>{
+      const r=child.val();
+      if(r.approved){
+        list.innerHTML+=`
+          <div class="card">
+            <h4>${r.name}</h4>
+            <p>${r.cuisine}</p>
+            <button onclick="viewMenu('${child.key}','${r.name}')">View Menu</button>
+          </div>`;
+      }
+    });
+  });
+}
+
+function viewMenu(id,name){
+  selectedRestaurant=id;
+  db.ref("menus/"+id).once("value",snap=>{
+    let html="<h3 style='padding:10px;'>"+name+" Menu</h3>";
+    snap.forEach(item=>{
+      const f=item.val();
+      if(f.available){
+        html+=`
+        <div class="card">
+          <img src="${f.imageUrl}" class="food-img">
+          <h4>${f.name}</h4>
+          <p>${f.description}</p>
+          <p>₹${f.price}</p>
+          <button onclick="addToCart('${item.key}','${f.name}',${f.price})">Add to Cart</button>
+        </div>`;
+      }
+    });
+    html+=`<div class="card"><button class="cart-btn" onclick="checkout()">Checkout (COD)</button></div>`;
+    document.getElementById("home").innerHTML=html;
+  });
+}
+
+function addToCart(id,name,price){
+  cart.push({id,name,price});
+  alert("Added to cart");
+}
+
+function checkout(){
+  if(cart.length===0) return alert("Cart empty");
+  let total=cart.reduce((sum,i)=>sum+i.price,0);
+
+  const orderId=db.ref("orders").push().key;
+  db.ref("orders/"+orderId).set({
+    customerUid:currentUser.uid,
+    restaurantId:selectedRestaurant,
+    items:cart,
+    totalAmount:total,
+    status:"PLACED",
+    createdAt:Date.now()
+  });
+
+  cart=[];
+  alert("Order placed (Cash on Delivery)");
+}
+
+function loadOrders(){
+  db.ref("orders").on("value",snap=>{
+    const list=document.getElementById("orderList");
+    list.innerHTML="";
+    snap.forEach(child=>{
+      const o=child.val();
+      if(o.customerUid===currentUser.uid){
+        list.innerHTML+=`
+        <div class="card">
+          <p>Status: ${o.status}</p>
+          <p>Total: ₹${o.totalAmount}</p>
+        </div>`;
+      }
+    });
+  });
+}
+
+function loadProfile(){
+  db.ref("customers/"+currentUser.uid).once("value",snap=>{
+    const d=snap.val();
+    document.getElementById("profileName").value=d.name||"";
+    document.getElementById("profilePhone").value=d.phone||"";
+    document.getElementById("profileAddress").value=d.address||"";
+  });
+}
+
+function saveProfile(){
+  db.ref("customers/"+currentUser.uid).update({
+    name:document.getElementById("profileName").value,
+    phone:document.getElementById("profilePhone").value,
+    address:document.getElementById("profileAddress").value
+  });
+  alert("Profile updated");
+}
+
+function logout(){
+  auth.signOut();
+  location.reload();
+}
+</script>
+</body>
+</html>
